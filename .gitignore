@@ -1,0 +1,15 @@
+# built / generated
+app/build/
+app/gen/
+*.apk
+*.apk.idsig
+__pycache__/
+
+# the app signing key - not into git (without it no update can be released; back it up separately)
+*.keystore
+
+# large, downloaded or personal data
+sdk10/
+tools/.venv/
+tools/voice/
+tools/data/

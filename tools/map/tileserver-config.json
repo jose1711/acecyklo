@@ -1,0 +1,20 @@
+{
+ "options": {
+  "paths": {
+   "root": "/data",
+   "styles": "styles",
+   "fonts": "fonts",
+   "mbtiles": "data"
+  }
+ },
+ "styles": {
+  "bright": {
+   "style": "bright/style.json"
+  }
+ },
+ "data": {
+  "v3": {
+   "mbtiles": "vec.mbtiles"
+  }
+ }
+}

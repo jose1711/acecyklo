@@ -11,6 +11,8 @@ with [Piper](https://github.com/rhasspy/piper) in English or Slovak, because old
 
 ## Installation
 
+[Download AceCyklo 1.17 for Android (APK)](https://github.com/jose1711/acecyklo/releases/download/v1.17/AceCyklo.apk) on your PC.
+
 1. On the phone: Settings → Applications → tick "Unknown sources".
 2. Copy `AceCyklo.apk` to the SD card (USB cable, USB storage mode).
 3. Turn off USB storage, open the APK in a file manager and install it.

@@ -15,14 +15,15 @@ with [Piper](https://github.com/rhasspy/piper) in English or Slovak, because old
 2. Copy `AceCyklo.apk` to the SD card (USB cable, USB storage mode).
 3. Turn off USB storage, open the APK in a file manager and install it.
 
-## Folders on the SD card (created on the first start)
+## Files and folders on the SD card
 
 | folder | content |
 |---|---|
 | `AceCyklo/maps` | offline maps `*.mbtiles` |
 | `AceCyklo/tracks` | recorded rides `*.gpx` (import into Strava, Garmin Connect…) |
 | `AceCyklo/navigation` | GPX routes to follow, their `.cues` files and `_audio/` folders |
-| `AceCyklo/notes` | voice notes and photos (`*.m4a`, `*.jpg`, `notes.txt`, `notes.gpx`) |
+| `AceCyklo/notes` | voice notes and photos (`*.m4a`, `*.3gp`, `*.jpg`, `notes.txt`, `notes.gpx`) |
+| `AceCyklo/wigle` | Wi-Fi observations with GPS positions (`WigleWifi_*.csv`) |
 | `AceCyklo/points.txt` | log of done points, tasks and quick marks |
 | `AceCyklo/marks.txt` | list of quick marks (walking mode) |
 
@@ -49,7 +50,9 @@ so the map is a single file. The icons are characters of a subset of the
 [Material Design Icons](https://pictogrammers.com/library/mdi/) font stored in the map (table `icons`,
 `tools/map/icons.py` – the mapping of POI classes to icons and colours is there too).
 
-Steps on a PC (podman + GDAL) – `tools/prepare.py` does all of this for you:
+`tools/prepare.py` uses Tilemaker to build vector tiles locally from the trip's Geofabrik extract,
+then renders them with the bundled OSM Bright style and adds the labels. To build a map manually
+from downloaded vector tiles, use the scripts in `tools/map/`:
 
 1. `fetch_vec.py URL vec.mbtiles west,south,east,north` – OpenMapTiles vector tiles
    (URL from https://tiles.openfreemap.org/planet, the "tiles" field) up to z14
@@ -64,12 +67,12 @@ Maps without a labels table (e.g. Freemap) work as well.
 
 Tile formats (`render.py … jpg|565z|p4z`, `prepare.py --format`):
 
-- **p4z** (default, AceCyklo 1.15+) = `'P4Z1'` + zlib(16-colour palette + 4 bits per pixel). One palette for
+- **p4z** (default in `prepare.py`, AceCyklo 1.15+) = `'P4Z1'` + zlib(16-colour palette + 4 bits per pixel). One palette for
   the whole map (from a sample of tiles), so colours covering a small area (main road) stay. The base map has
   no text and icons, 16 colours hardly hurt it; the one-way arrows fade slightly. On the Ace ~2.3× smaller
   than 565z, faster to read from the SD card, decoding as fast or faster.
 - **565z** (1.14+) = `'Z565'` + zlib(RGB565): exact colours, ~2× faster than JPEG, but big.
-- **jpg** = readable by other mbtiles viewers too.
+- **jpg** is the default when you run `render.py` directly. Other MBTiles viewers can read it too.
 
 Benchmark on the phone: `adb shell am start -e bench "map1.mbtiles,map2.mbtiles" --ei benchz 16
 -n sk.acecyklo/.MainActivity` → `AceCyklo/bench.txt` (close the app with BACK first).
@@ -82,6 +85,9 @@ Drawing time is logged every 10 s: `adb logcat -s AceDraw`.
   voice notes, `points.txt` and done points stay). A ride without points can only be ended.
   MENU → Exit during a ride offers to save, discard or keep recording in the background.
 - **Zoom** – volume buttons, +/– or pinch.
+- **Navigate to a place** – hold a finger on the map and choose **Navigate here**. A red marker shows
+  the destination and the bottom panel gives its direction and straight-line distance. Tap the panel
+  to cancel. On arrival or cancellation, guidance returns to the current GPX waypoint if there is one.
 - **Centre** – double-tap the map to return to your position; it returns by itself after 20 s without a touch
   (MENU → Auto centre: off/10 s/20 s/30 s/1 min/2 min).
 - **Note** – voice note (see below).
@@ -98,6 +104,19 @@ move the row, remove. The layout above the map and in the "Data only" mode is sa
 Speed, Average (moving time only), Overall avg., Max. speed, Distance, Riding time, Total time, Clock, Altitude,
 Ascent, Descent, Gradient, Heading, GPS accuracy, Satellites, Battery, To finish (remaining length of the loaded
 route), To point (straight-line distance to the current target point), Pace and Avg. pace (min/km).
+
+- **Battery left** estimates the time until the ride stops at 3% charge. The app learns from battery
+  drain during recording and keeps separate estimates for rides with and without WiGLE scanning.
+  The cell shows `+` while charging and `--` while it is still learning.
+- **Wi-Fi networks** counts unique access points saved during the ride. It shows `--` when WiGLE is off.
+
+### Wi-Fi logging
+
+Turn on **MENU → WiGLE (Wi-Fi)** to log nearby networks during a ride. The option is off by default.
+While recording with a GPS fix, the app saves observations locally in `AceCyklo/wigle/WigleWifi_*.csv`.
+Each row includes the network name, BSSID, signal strength, time and location. Pausing the ride,
+ending it or turning logging off stops scanning and switches Wi-Fi off if the app enabled it.
+To share a recording with WiGLE, upload the CSV yourself.
 
 ## Walking mode (MENU → Mode: bicycle / on foot) – mapping on foot
 
@@ -125,10 +144,11 @@ route), To point (straight-line distance to the current target point), Pace and 
   of saved photos. On the map: a green circle. `tools/to_josm.py` adds them to the work list.
 - Tap Note → short vibration, recording (the button shows ■ 0:05 in red). Tap again → stop, double vibration and
   "Note no. N saved". Max. 2 min.
-- The position is taken at the start of the recording (the last known one); without GPS it is added at the end.
+- A voice note uses the current GPS fix when recording starts. If there is no fresh fix yet, the app uses one at the end if available.
 - Works without a ride being recorded too. Notes are blue squares on the map.
-- Files: `AceCyklo/notes/YYYY-MM-DD_HH-MM-SS.m4a` (AAC, ~7 kB/s), `notes.txt` (time, lat, lon, seconds, file),
-  `notes.gpx` (points linking to the sound).
+- Voice notes are saved in `AceCyklo/notes/YYYY-MM-DD_HH-MM-SS.m4a` using AAC at 32 kbit/s
+  (about 4 kB/s). If AAC recording fails to start, the app tries AMR-NB in a `.3gp` file.
+  `notes.txt` records the time, coordinates, duration and filename. `notes.gpx` links to the recordings.
 
 ## Processing in JOSM (on a PC, `tools/`)
 
@@ -153,8 +173,9 @@ python3 tools/to_josm.py data/field --adb [--from YYYY-MM-DD] [--to YYYY-MM-DD] 
   recording plays and JOSM zooms to the place (each can be switched off; option "skip done items").
   Space = play/pause, R = recording from the start, H = done, O = JOSM again, U = add node (mark), F = full-size photo.
 - `review.gpx`: a layer for JOSM; recordings are audio markers (`audio/*.wav`)
-- a recording is paired with a task ("Voice note" within 30 s) or with a point (within 3 min after, 60 m);
-  recordings without a position get it from the ride track by time
+- A recording can match a task if it starts within 30 s after the **Voice note** action. For other
+  records, the window runs from 1 min before to 3 min after the record, with a 60 m limit when the
+  recording has a position. The tool uses the ride track to fill in missing positions when possible.
 
 ## Anti-theft alarm (MENU → Alarm)
 
@@ -212,11 +233,15 @@ the shortest order (2-opt) with the length tuned by a local BRouter → tasks + 
 map (tilemaker + tileserver-gl in podman, OSM Bright without labels + the labels table) → adb push.
 Output: `tools/data/trips/<name>/`.
 
-Needs: java (BRouter + segments in `tools/data/brouter`), podman, `tools/.venv` (Piper, pyosmium), adb, ffmpeg
-and the Piper voices in `tools/voice/`:
+Trip preparation uses Java with BRouter, profiles and routing segments in `tools/data/brouter`,
+Piper and pyosmium in `tools/.venv`, and FFmpeg for audio. Map generation also uses Podman,
+GDAL's `ogr2ogr` with MVT support, and a `python3` on PATH that can import Pillow, NumPy and
+fontTools in isolated mode (`-I`). Uploading to the phone uses adb.
+
+From the repository root, download the Piper voices with:
 
 ```
-cd tools/voice
+mkdir -p tools/voice && cd tools/voice
 for v in en/en_US/lessac/medium/en_US-lessac-medium sk/sk_SK/lili/medium/sk_SK-lili-medium; do
   for e in onnx onnx.json; do curl -LO "https://huggingface.co/rhasspy/piper-voices/resolve/main/$v.$e"; done
 done
@@ -295,8 +320,9 @@ nearest point in a straight line.
 ## Map rotation (MENU → Map rotation, on by default)
 
 - The map rotates in 90° steps so that the direction of travel is up within ±45°.
-- It rotates only at a deviation over 65° lasting at least 6 s while riding; when standing and on a panned map
-  (until you recentre it by a double-tap) the view does not change.
+- While following your position with a fresh GPS fix, the map turns when the heading differs by
+  more than 65° for at least 6 s. Bicycle mode uses the GPS bearing while moving. Walking mode can
+  use the compass even when standing still. Panning holds the current orientation until you recentre.
 - When the map is not north up, a north indicator is shown at the top right.
 - Labels baked into the tiles (Freemap) rotate with the map (sideways / upside down);
   a map with its own labels (OSM Bright, `tools/map`) has them always upright.
@@ -323,8 +349,10 @@ nearest point in a straight line.
 - Old battery (MENU → Old battery): when the phone stops charging (cable unplugged or a power bank giving voltage
   without current), it warns "Not charging! Battery X %" right away and then every 5 minutes; when charging
   resumes it beeps "Charging". The Battery value shows "+" while charging.
-- If the phone suddenly dies, at most the last 10 s of the ride are lost; after turning it on and opening the app
-  the recording is restored by itself (a broken GPX is closed).
+- During recording the app saves ride statistics and flushes the GPX buffer about every 10 s.
+  It requests a sync to the SD card about once a minute, so a sudden power loss can cost more than
+  10 s of track data. On the next start with the card available, the app repairs the unfinished GPX
+  and continues the ride in a new file using the saved statistics.
 - GPS: if there is no position for a minute, the warning "GPS signal lost"; a beep when it comes back.
 
 `tools/enrich_gpx.py` (on a PC) enriches OSM note points with the full text, exact coordinates and short
@@ -340,8 +368,16 @@ tasks from a JSON file; closed notes are skipped.
 
 ## Building from source
 
-`app/build.sh` (needs JDK, aapt, dx, zipalign, apksigner and `android.jar` for API 10, see the script).
-Keep `acecyklo.keystore` for updates – a new version must be signed with the same key.
+Install a JDK and put `aapt`, `dalvik-exchange` (or `dx`), `zipalign` and `apksigner` on PATH.
+Place the API 10 `android.jar` at `sdk10/android.jar`, or set `ANDROID_JAR` to its absolute path.
+From the repository root, run:
+
+```sh
+sh app/build.sh
+```
+
+If your DEX tool is named `dx`, use `DX=dx sh app/build.sh`. The output is `app/AceCyklo.apk`.
+Keep `app/acecyklo.keystore` for signing future updates with the same key.
 
 ## License
 

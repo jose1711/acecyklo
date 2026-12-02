@@ -343,6 +343,10 @@ tasks from a JSON file; closed notes are skipped.
 `app/build.sh` (needs JDK, aapt, dx, zipalign, apksigner and `android.jar` for API 10, see the script).
 Keep `acecyklo.keystore` for updates – a new version must be signed with the same key.
 
+## License
+
+AceCyklo's original code is available under the [MIT License](LICENSE).
+
 ## Third-party data
 
 Map data © OpenStreetMap contributors; the Material Design Icons font is under SIL OFL 1.1 (icons Apache 2.0).

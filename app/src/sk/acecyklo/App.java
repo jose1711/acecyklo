@@ -28,6 +28,10 @@ public class App extends Application {
         app = this;
         // the alarm siren was left at max. volume (the process died) - restore the original
         android.content.SharedPreferences sp = getSharedPreferences("cfg", Context.MODE_PRIVATE);
+        // A restored ride inherits ownership of the radio without toggling it off and on.
+        if (!sp.getBoolean("rec", false) || !sp.getBoolean("wigle", false) || !Storage.ok()) {
+            Wigle.restoreWifi(this);
+        }
         int v = sp.getInt("alarmOldVol", -1);
         if (v >= 0) {
             ((android.media.AudioManager) getSystemService(AUDIO_SERVICE))

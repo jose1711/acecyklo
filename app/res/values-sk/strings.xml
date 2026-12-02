@@ -238,4 +238,21 @@
     <string name="auto_zoom_off">Zoom pri bode vypnutý</string>
     <string name="old_battery_on">Počas záznamu upozorním, keď sa telefón prestane nabíjať, a potom každých 5 minút.</string>
     <string name="old_battery_off">Režim starej batérie vypnutý</string>
+    <string name="f_brt">Výdrž</string>
+    <string name="f_wifi">Wi-Fi siete</string>
+    <string name="goto_point">Bod na mape</string>
+    <string name="goto_arrived">Si pri bode z mapy.</string>
+    <string name="goto_title">%1$.5f, %2$.5f</string>
+    <string name="goto_here">Navigovať sem</string>
+    <string name="goto_cancel">Zrušiť navigáciu na bod</string>
+    <string name="goto_set">Navigujem na bod z mapy (%1$s).</string>
+    <string name="goto_cleared">Navigácia na bod zrušená.</string>
+    <string name="goto_away">%1$s od teba</string>
+    <string name="m_wigle">WiGLE (Wi-Fi)</string>
+    <string name="wigle_count"> (%1$d sietí)</string>
+    <string name="wigle_on">Počas záznamu budem ukladať Wi-Fi siete pre wigle.net do AceCyklo/wigle (Wi-Fi sa na jazdu zapne).</string>
+    <string name="wigle_off">Ukladanie Wi-Fi sietí je vypnuté.</string>
+    <string name="wigle_write_error">Wi-Fi záznamy sa nepodarilo uložiť. Skontroluj voľné miesto na karte. Pri ďalšom skene skúsim zápis znova.</string>
+    <string name="wigle_buffer_full">Pamäť pre Wi-Fi záznamy je plná. Kým bude karta nedostupná, nové pozorovania sa môžu stratiť.</string>
+    <string name="wigle_unsaved">Po skončení jazdy zostalo %1$d neuložených Wi-Fi pozorovaní.</string>
 </resources>

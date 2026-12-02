@@ -25,7 +25,14 @@ import java.util.Map;
 public class MapView extends View {
 
     /** Tap on a point (index into Tracker.wp) or on the navigation panel (index of the target). */
-    public interface WptListener { void onWptTap(int i); void onQuestTap(int i); }
+    public interface WptListener {
+        void onWptTap(int i);
+        void onQuestTap(int i);
+        /** Tap on the panel while navigating to a point from the map. */
+        void onGotoTap();
+        /** Long press on the map at this place. */
+        void onMapLongPress(double lat, double lon);
+    }
 
     static final int BG = 0xFFEDE9DD;
     static final int MAX_CACHE = 40;   // ~5 MB at RGB_565
@@ -46,6 +53,8 @@ public class MapView extends View {
     private float panelTop = -1;
     // the last drawn offset (for hit-testing taps)
     private double lastOx, lastOy, lastWorld;
+    /** a pinch since the finger went down (the long press must not fire) */
+    private boolean scaled;
 
     // map rotation in 90 degree steps: direction of travel up within +-45
     boolean autoRotate = true;
@@ -186,9 +195,10 @@ public class MapView extends View {
             }
             @Override public boolean onDoubleTap(MotionEvent e) { center(); return true; }   // centre on the position
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { tap(e.getX(), e.getY()); return true; }
+            @Override public void onLongPress(MotionEvent e) { longPress(e.getX(), e.getY()); }
         });
         sgd = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScaleBegin(ScaleGestureDetector d) { scaleAcc = 1f; return true; }
+            @Override public boolean onScaleBegin(ScaleGestureDetector d) { scaleAcc = 1f; scaled = true; return true; }
             @Override public boolean onScale(ScaleGestureDetector d) {
                 scaleAcc *= d.getScaleFactor();
                 if (scaleAcc > 1.6f) { zoomBy(1); scaleAcc = 1f; }
@@ -279,8 +289,9 @@ public class MapView extends View {
 
     private void tap(float x, float y) {
         if (wptListener == null) return;
-        if (t.wp != null && panelTop >= 0 && y >= panelTop) {
-            if (t.wTarget >= 0) wptListener.onWptTap(t.wTarget);
+        if (panelTop >= 0 && y >= panelTop) {
+            if (t.gotoWp != null) wptListener.onGotoTap();
+            else if (t.wTarget >= 0) wptListener.onWptTap(t.wTarget);
             return;
         }
         if (lastWorld == 0) return;
@@ -300,6 +311,17 @@ public class MapView extends View {
             if (d < bd) { bd = d; best = i; }
         }
         if (best >= 0) wptListener.onQuestTap(best);
+    }
+
+    /** Long press: the place under the finger (screen -> unrotated map -> lat/lon). */
+    private void longPress(float x, float y) {
+        if (wptListener == null || scaled || lastWorld == 0 || panelTop >= 0 && y >= panelTop) return;
+        float sx = x - ax, sy = y - ay;
+        float dx = sx * rcos - sy * rsin, dy = sx * rsin + sy * rcos;
+        double px = (ax + dx + lastOx) / lastWorld, py = (ay + dy + lastOy) / lastWorld;
+        if (py <= 0 || py >= 1) return;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        wptListener.onMapLongPress(Geo.lat(py), Geo.lon(px - Math.floor(px)));
     }
 
     // ------------------------------------------------------------ rotation
@@ -326,7 +348,7 @@ public class MapView extends View {
      */
     private void updateAutoZoom(int w, int h) {
         if (azSaved >= 0) {
-            boolean gone = !autoZoom || t.wp == null || t.wTarget != azTarget || azTarget >= t.wp.length
+            boolean gone = !autoZoom || t.wp == null || t.gotoWp != null || t.wTarget != azTarget || azTarget >= t.wp.length
                     || t.wDone[azTarget] || Float.isNaN(t.wDist) || t.wDist > t.nearM() * 1.6f;
             if (gone) {
                 zoom = azSaved;
@@ -335,7 +357,7 @@ public class MapView extends View {
                 return;
             }
         }
-        if (!autoZoom || !follow || src == null || !t.hasFix() || t.wp == null || t.wTarget < 0
+        if (!autoZoom || !follow || src == null || !t.hasFix() || t.wp == null || t.gotoWp != null || t.wTarget < 0
                 || Float.isNaN(t.wDist) || t.wDone[t.wTarget]) return;
         if (azSaved < 0) {
             if (t.wDist > t.nearM()) return;
@@ -413,10 +435,10 @@ public class MapView extends View {
             drawAhead(c, world, ox, oy);
         }
         if (t.tN > 1) drawLine(c, t.tX, t.tY, t.tN, world, ox, oy, trackCase, track, null, bx0, by0, bx1, by1);
-        if (t.wp != null && t.wTarget >= 0 && fix != null) {
-            Gpx.Wpt tw = t.wp[t.wTarget];
+        Gpx.Wpt tgt = t.gotoWp != null ? t.gotoWp : t.wp != null && t.wTarget >= 0 ? t.wp[t.wTarget] : null;
+        if (tgt != null && fix != null) {
             c.drawLine((float) (Geo.x(fix.getLongitude()) * world - ox), (float) (Geo.y(fix.getLatitude()) * world - oy),
-                    (float) (Geo.x(tw.lon) * world - ox), (float) (Geo.y(tw.lat) * world - oy), wLine);
+                    (float) (Geo.x(tgt.lon) * world - ox), (float) (Geo.y(tgt.lat) * world - oy), wLine);
         }
         if (fix != null) {
             float accPx = (float) (fix.getAccuracy() / Geo.mpp(fix.getLatitude(), zoom));
@@ -436,6 +458,7 @@ public class MapView extends View {
         if (zoom >= 15 && !t.marks.list.isEmpty()) drawMarks(c, world, ox, oy);
         if (t.qp != null && t.questsOn && zoom >= 14) drawQuests(c, world, ox, oy);
         if (t.wp != null) drawWpts(c, world, ox, oy);
+        if (t.gotoWp != null) drawGoto(c, world, ox, oy);
 
         if (fix != null) {
             toScreen(Geo.x(fix.getLongitude()) * world - ox, Geo.y(fix.getLatitude()) * world - oy);
@@ -466,7 +489,8 @@ public class MapView extends View {
         double nice = Math.pow(10, Math.floor(Math.log10(target)));
         if (target / nice >= 5) nice *= 5; else if (target / nice >= 2) nice *= 2;
         float len = (float) (nice / mpp);
-        float panelH = t.wp != null ? 72 * dp : 0;
+        boolean panel = t.wp != null || t.gotoWp != null;
+        float panelH = panel ? 72 * dp : 0;
         float sx = 8 * dp, sy = h - panelH - 10 * dp;
         String sl = nice >= 1000 ? ((int) (nice / 1000)) + " km" : ((int) nice) + " m";
         c.drawRect(sx - 3 * dp, sy - 18 * dp, sx + Math.max(len, text.measureText(sl)) + 3 * dp, sy + 5 * dp, textBg);
@@ -495,7 +519,7 @@ public class MapView extends View {
 
         if (rot != 0) drawNorth(c, w - 22 * dp, topInset + 22 * dp);
 
-        if (t.wp != null) drawPanel(c, w, h, panelH);
+        if (panel) drawPanel(c, w, h, panelH);
         else panelTop = -1;
 
         if (flash != null && System.currentTimeMillis() < flashUntil) {
@@ -703,7 +727,7 @@ public class MapView extends View {
         // done ones first, then the waiting ones, the target on top
         for (int pass = 0; pass < 3; pass++) {
             for (int i = 0; i < t.wp.length; i++) {
-                boolean target = i == t.wTarget, done = t.wDone[i] || t.wSkip[i];
+                boolean target = t.isRouteTarget(i), done = t.wDone[i] || t.wSkip[i];
                 boolean opt = !target && !done && t.optional(i);
                 if (pass == 0 && !(done && !target) || pass == 1 && (done || target) || pass == 2 && !target) continue;
                 toScreen(Geo.x(t.wp[i].lon) * world - ox, Geo.y(t.wp[i].lat) * world - oy);
@@ -726,6 +750,19 @@ public class MapView extends View {
         }
     }
 
+    /** The point from the map: a red target (two rings and a dot). */
+    private void drawGoto(Canvas c, double world, double ox, double oy) {
+        toScreen(Geo.x(t.gotoWp.lon) * world - ox, Geo.y(t.gotoWp.lat) * world - oy);
+        float px = pt[0], py = pt[1], r = 12 * dp;
+        wFill.setColor(0xFFD01818);
+        c.drawCircle(px, py, r, wFill);
+        c.drawCircle(px, py, r, wEdge);
+        wFill.setColor(0xFFFFFFFF);
+        c.drawCircle(px, py, r * 0.62f, wFill);
+        wFill.setColor(0xFFD01818);
+        c.drawCircle(px, py, r * 0.32f, wFill);
+    }
+
     private void drawPanel(Canvas c, int w, int h, float ph) {
         panelTop = h - ph;
         c.drawRect(0, panelTop, w, h, panelBg);
@@ -734,15 +771,15 @@ public class MapView extends View {
         float cx = pad + ph / 2 - pad, cy = panelTop + ph / 2;
         float rad = ph / 2 - pad;
         String big, small;
-        int total = t.wp.length, done = t.doneCount();
-        if (t.wTarget < 0) {
+        boolean g = t.gotoWp != null;
+        if (!g && t.wTarget < 0) {
             big = App.s(R.string.all_done);
-            small = App.s(R.string.points_done_menu, done, total);
+            small = App.s(R.string.points_done_menu, t.doneCount(), t.wp.length);
             arrow.setColor(0xFF20A040);
             c.drawCircle(cx, cy, rad, arrow);
         } else {
-            Gpx.Wpt tw = t.wp[t.wTarget];
-            boolean here = t.arrived() && !Float.isNaN(t.wDist) && t.wDist < 80;
+            Gpx.Wpt tw = g ? t.gotoWp : t.wp[t.wTarget];
+            boolean here = !g && t.arrived() && !Float.isNaN(t.wDist) && t.wDist < 80;
             float head = t.heading();
             if (here) {
                 arrow.setColor(0xFF20A040);
@@ -751,7 +788,7 @@ public class MapView extends View {
                 c.drawText(String.valueOf(t.number(t.wTarget)), cx, cy - (wNum.ascent() + wNum.descent()) / 2, wNum);
                 big = App.s(R.string.arrived);
             } else {
-                arrow.setColor(0xFFFF6A00);
+                arrow.setColor(g ? 0xFFD01818 : 0xFFFF6A00);
                 c.drawCircle(cx, cy, rad, arrow);
                 if (!Float.isNaN(t.wBrg)) {
                     float rot = head >= 0 ? t.wBrg - head : t.wBrg - this.rot;
@@ -778,7 +815,7 @@ public class MapView extends View {
                 big = Fields.dist(t.wDist);
                 if (!Float.isNaN(t.wBrg)) big += "  " + Fields.dir(t.wBrg);
             }
-            small = t.number(t.wTarget) + "/" + total + "  " + tw.name;
+            small = g ? tw.name : t.number(t.wTarget) + "/" + t.wp.length + "  " + tw.name;
         }
         float tx = cx + rad + 2 * pad, avail = w - tx - pad;
         float bigBase = panelTop + pad - panelBig.ascent() - 2 * dp;
@@ -960,6 +997,8 @@ public class MapView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         lastTouch = System.currentTimeMillis();
+        if (e.getAction() == MotionEvent.ACTION_DOWN) scaled = false;
+        else if ((e.getAction() & MotionEvent.ACTION_MASK) == MotionEvent.ACTION_POINTER_DOWN) scaled = true;
         sgd.onTouchEvent(e);
         if (!sgd.isInProgress()) gd.onTouchEvent(e);
         return true;

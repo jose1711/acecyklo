@@ -238,4 +238,21 @@
     <string name="auto_zoom_off">Zoom at point off</string>
     <string name="old_battery_on">While recording I will warn you when the phone stops charging, and then every 5 minutes.</string>
     <string name="old_battery_off">Old battery mode off</string>
+    <string name="f_brt">Battery left</string>
+    <string name="f_wifi">Wi-Fi networks</string>
+    <string name="goto_point">Point on the map</string>
+    <string name="goto_arrived">You are at the point chosen on the map.</string>
+    <string name="goto_title">%1$.5f, %2$.5f</string>
+    <string name="goto_here">Navigate here</string>
+    <string name="goto_cancel">Cancel navigation to the point</string>
+    <string name="goto_set">Navigating to the point on the map (%1$s).</string>
+    <string name="goto_cleared">Navigation to the point cancelled.</string>
+    <string name="goto_away">%1$s from you</string>
+    <string name="m_wigle">WiGLE (Wi-Fi)</string>
+    <string name="wigle_count"> (%1$d networks)</string>
+    <string name="wigle_on">While recording I will save Wi-Fi networks for wigle.net into AceCyklo/wigle (Wi-Fi switches on for the ride).</string>
+    <string name="wigle_off">Saving Wi-Fi networks is off.</string>
+    <string name="wigle_write_error">Could not save Wi-Fi observations. Check available storage. Recording will retry on the next scan.</string>
+    <string name="wigle_buffer_full">Wi-Fi buffer full. New observations may be lost until storage is available.</string>
+    <string name="wigle_unsaved">Ride ended with %1$d unsaved Wi-Fi observations.</string>
 </resources>

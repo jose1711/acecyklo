@@ -9,17 +9,18 @@ final class Fields {
 
     static final String[] IDS = {
         "spd", "avg", "avgt", "max", "dist", "tmov", "ttot", "clock",
-        "alt", "asc", "desc", "slope", "head", "acc", "sat", "bat", "rem", "wpt", "pace", "apace"
+        "alt", "asc", "desc", "slope", "head", "acc", "sat", "bat", "rem", "wpt", "pace", "apace",
+        "brt", "wifi"
     };
     static final int[] LABELS = {
         R.string.f_spd, R.string.f_avg, R.string.f_avgt, R.string.f_max, R.string.f_dist, R.string.f_tmov,
         R.string.f_ttot, R.string.f_clock, R.string.f_alt, R.string.f_asc, R.string.f_desc, R.string.f_slope,
         R.string.f_head, R.string.f_acc, R.string.f_sat, R.string.f_bat, R.string.f_rem, R.string.f_wpt,
-        R.string.f_pace, R.string.f_apace
+        R.string.f_pace, R.string.f_apace, R.string.f_brt, R.string.f_wifi
     };
     static final String[] UNITS = {
         "km/h", "km/h", "km/h", "km/h", "km", "", "", "",
-        "m", "m", "m", "%", "", "m", "", "%", "km", "m", "min/km", "min/km"
+        "m", "m", "m", "%", "", "m", "", "%", "km", "m", "min/km", "min/km", "h", ""
     };
 
     static final String DEFAULT_MAP = "spd,dist|tmov,avg";
@@ -111,6 +112,13 @@ final class Fields {
             long ms = t.movingMs();
             return ms > 5000 && t.distance > 20 ? pace(t.distance / (ms / 1000.0)) : NA;
         }
+        if ("brt".equals(id)) {
+            long ms = t.batteryLeftMs();
+            if (ms < 0) return t.charging ? "+" : NA;
+            long m = ms / 60000;
+            return m >= 100 * 60 ? String.valueOf(m / 60) : String.format(Locale.US, "%d:%02d", m / 60, m % 60);
+        }
+        if ("wifi".equals(id)) return t.wigle.enabled ? String.valueOf(t.wigle.networks) : NA;
         if ("wpt".equals(id)) {
             String d = dist(t.wDist);
             int sp = d.indexOf(' ');

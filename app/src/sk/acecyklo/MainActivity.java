@@ -39,7 +39,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
 
     private static final int M_MODE = 1, M_MAP = 2, M_ROUTE = 3, M_NIGHT = 4, M_SCREEN = 5, M_LAYOUT = 6, M_EXIT = 7,
             M_WPT = 8, M_SLEEP = 9, M_OLDBAT = 10, M_ROT = 11, M_VOICE = 12, M_SENTRY = 13, M_QUEST = 14, M_CENTER = 15,
-            M_WALK = 16, M_AZOOM = 17;
+            M_WALK = 16, M_AZOOM = 17, M_WIGLE = 18;
     private AlertDialog wDialog;
 
     private Tracker t;
@@ -345,6 +345,53 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
 
     @Override
     public void onQuestTap(int i) { showQuest(i); }
+
+    /** Long press on the map: navigate to this place (or cancel the navigation to the point from the map). */
+    @Override
+    public void onMapLongPress(final double lat, final double lon) {
+        final boolean has = t.gotoWp != null;
+        String title = App.s(R.string.goto_title, lat, lon);
+        if (t.hasFix()) {
+            float[] r = new float[1];
+            android.location.Location.distanceBetween(t.fix.getLatitude(), t.fix.getLongitude(), lat, lon, r);
+            title += "  (" + App.s(R.string.goto_away, Fields.dist(r[0])) + ")";
+        }
+        String[] items = has ? new String[]{App.s(R.string.goto_here), App.s(R.string.goto_cancel)}
+                             : new String[]{App.s(R.string.goto_here)};
+        new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    if (which == 0) {
+                        t.setGoto(lat, lon);
+                        if (t.gotoWp != null) toast(App.s(R.string.goto_set, Fields.dist(t.wDist)));
+                    } else {
+                        t.clearGoto();
+                        toast(App.s(R.string.goto_cleared));
+                    }
+                    map.invalidate();
+                    dash.invalidate();
+                }
+            })
+            .setNegativeButton(App.s(R.string.close), null)
+            .show();
+    }
+
+    @Override
+    public void onGotoTap() {
+        new AlertDialog.Builder(this)
+            .setTitle(App.s(R.string.goto_point) + "  " + Fields.dist(t.wDist))
+            .setMessage(App.s(R.string.goto_title, t.gotoWp.lat, t.gotoWp.lon))
+            .setPositiveButton(App.s(R.string.goto_cancel), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    t.clearGoto();
+                    map.invalidate();
+                    dash.invalidate();
+                }
+            })
+            .setNegativeButton(App.s(R.string.close), null)
+            .show();
+    }
 
     /** Detail of a small task: what to add, fixme, link; Done / Note. */
     private void showQuest(final int i) {
@@ -873,7 +920,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         if (t.wp == null || i < 0 || i >= t.wp.length) return;
         if (wDialog != null && wDialog.isShowing()) wDialog.dismiss();
         final Gpx.Wpt w = t.wp[i];
-        final boolean target = i == t.wTarget;
+        final boolean target = t.isRouteTarget(i);
         float dp = getResources().getDisplayMetrics().density;
         int pad = (int) (10 * dp);
 
@@ -975,7 +1022,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
             }
             String st = t.wDone[i] ? App.s(R.string.list_done) : t.wSkip[i] ? App.s(R.string.list_skipped) : "";
             String off = t.optional(i) ? " (" + App.s(R.string.from_route, Fields.dist((float) t.wOff[i])) + ")" : "";
-            items[k] = (i == t.wTarget ? "» " : "") + (k + 1) + ". " + st + t.wp[i].name + off + d;
+            items[k] = (t.isRouteTarget(i) ? "» " : "") + (k + 1) + ". " + st + t.wp[i].name + off + d;
         }
         items[n] = App.s(R.string.reset_all_done);
         new AlertDialog.Builder(this)
@@ -1042,6 +1089,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         m.add(0, M_SLEEP, 0, App.s(R.string.m_power_save));
         m.add(0, M_OLDBAT, 0, App.s(R.string.m_old_battery));
         m.add(0, M_QUEST, 0, App.s(R.string.m_tasks_sc));
+        m.add(0, M_WIGLE, 0, App.s(R.string.m_wigle));
         m.add(0, M_EXIT, 0, App.s(R.string.m_exit));
         return true;
     }
@@ -1066,6 +1114,8 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         m.findItem(M_SLEEP).setTitle(state(R.string.m_power_save, onOff(t.autoSleep)));
         m.findItem(M_QUEST).setTitle(state(R.string.m_tasks, onOff(t.questsOn))
                 + (t.questsOn && t.qp != null ? App.s(R.string.tasks_left, t.questsLeft()) : ""));
+        m.findItem(M_WIGLE).setTitle(state(R.string.m_wigle, onOff(t.wigle.enabled))
+                + (t.wigle.enabled && t.state != Tracker.IDLE ? App.s(R.string.wigle_count, t.wigle.networks) : ""));
         m.findItem(M_MAP).setVisible(!full);
         m.findItem(M_WPT).setVisible(t.wp != null);
         if (t.wp != null) m.findItem(M_WPT).setTitle(App.s(R.string.m_points_count, t.doneCount(), t.wp.length));
@@ -1163,6 +1213,10 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
                 t.oldBattery = !t.oldBattery;
                 sp.edit().putBoolean("oldBat", t.oldBattery).commit();
                 toast(App.s(t.oldBattery ? R.string.old_battery_on : R.string.old_battery_off));
+                return true;
+            case M_WIGLE:
+                t.setWigleEnabled(!t.wigle.enabled);
+                toast(App.s(t.wigle.enabled ? R.string.wigle_on : R.string.wigle_off));
                 return true;
             case M_EXIT: rideDialog(true); return true;
         }

@@ -204,6 +204,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     final Voice voice;
     final Notes notes = new Notes();
     final Marks marks = new Marks();
+    final Wigle wigle;
     // spoken cues for the route
     public Gpx.Cues cues;
     private boolean[] cPre, cNow;
@@ -228,6 +229,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     private Tracker(Context c) {
         ctx = c;
         notes.tracker = this;
+        wigle = new Wigle(this, c);
+        wigle.enabled = c.getSharedPreferences("cfg", Context.MODE_PRIVATE).getBoolean("wigle", false);
         // the battery is monitored all the time (not only with the display on)
         c.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context cc, Intent i) { onBattery(i); }
@@ -254,7 +257,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     }
 
     private void ensureCompass() {
-        boolean want = uiActive && (wp != null || walk);
+        boolean want = uiActive && (wp != null || walk || gotoWp != null);
         if (want && !compassOn) {
             try {
                 @SuppressWarnings("deprecation")
@@ -278,7 +281,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         }
         long now = System.currentTimeMillis();
         if (listener == null) return;
-        if (now - azTime > 200 && wTarget >= 0 && !moving && (Float.isNaN(azSent)
+        if (now - azTime > 200 && (wTarget >= 0 || gotoWp != null) && !moving && (Float.isNaN(azSent)
                 || Math.abs(((azimuth - azSent + 540) % 360) - 180) >= 4)) {
             // the arrow to the target in the panel: only when the direction changes (was 5x per second even at rest)
             azTime = now;
@@ -349,6 +352,12 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         gpsFrom = System.currentTimeMillis();     // countdown to "GPS lost" from the start
         gpsLostWarned = false;
         prefs().edit().putBoolean("rec", true).commit();
+        resetDrainInterval();
+        java.util.Arrays.fill(rideDrainPct, 0);
+        java.util.Arrays.fill(rideDrainMs, 0);
+        wigle.close();
+        wigle.reset();
+        wigle.setActive(true);
         lastBatNag = 0;    // at the start say right away if it is not charging
         offSince = 0;
         offWarned = false;
@@ -401,6 +410,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
                 && st != BatteryManager.BATTERY_STATUS_DISCHARGING && st != BatteryManager.BATTERY_STATUS_NOT_CHARGING;
         chargeKnown = true;
+        learnDrain();
         if (oldBattery && state != IDLE && known && was != charging) {
             if (charging) { beep(T_OK); voice.say(R.raw.charging); wakeMsg = App.s(R.string.charging, battery);
                             if (listener != null) listener.onSleepChange(false, wakeMsg); }
@@ -422,6 +432,73 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
                 break;
             }
         }
+    }
+
+    // ------------------------------------------------------------ battery runtime estimate
+
+    /**
+     * Learning the drain while recording (the only app in the foreground): the time between drops of the level
+     * by 1 %. History in prefs (separately with WiGLE scanning, it eats more), at most the last ~4 h,
+     * the current ride counts twice.
+     */
+    static final long BAT_HIST_MS = 4 * 3600000L;
+    private int bLvl = -1;          // level at the last drop (anchor), -1 = none
+    private long bTime;             // elapsedRealtime of the last drop, 0 = waiting for the first drop
+    private final float[] rideDrainPct = new float[2];
+    private final long[] rideDrainMs = new long[2];
+
+    private void resetDrainInterval() {
+        bLvl = battery;
+        bTime = 0;
+    }
+
+    void setWigleEnabled(boolean enabled) {
+        if (wigle.enabled == enabled) return;
+        resetDrainInterval();
+        wigle.enabled = enabled;
+        prefs().edit().putBoolean("wigle", enabled).commit();
+        wigle.setActive(state == RECORDING);
+    }
+
+    private String batKey() { return wigle.enabled ? "batw_" : "bat_"; }
+
+    private void learnDrain() {
+        long now = SystemClock.elapsedRealtime();
+        if (charging || state != RECORDING) { bLvl = -1; bTime = 0; return; }
+        if (bLvl < 0 || battery > bLvl) { bLvl = battery; bTime = 0; return; }   // the phase within 1 % is unknown
+        if (battery == bLvl) return;
+        if (bTime > 0) {
+            long dt = now - bTime;
+            float d = bLvl - battery;
+            if (dt > 0 && dt < 6 * 3600000L && d <= 5) {
+                int mode = wigle.enabled ? 1 : 0;
+                rideDrainPct[mode] += d;
+                rideDrainMs[mode] += dt;
+                SharedPreferences p = prefs();
+                float hp = p.getFloat(batKey() + "pct", 0) + d;
+                long hm = p.getLong(batKey() + "ms", 0) + dt;
+                if (hm > BAT_HIST_MS) { hp *= (float) BAT_HIST_MS / hm; hm = BAT_HIST_MS; }
+                p.edit().putFloat(batKey() + "pct", hp).putLong(batKey() + "ms", hm).commit();
+            }
+        }
+        bLvl = battery;
+        bTime = now;
+    }
+
+    /** Estimated time until the battery runs out (to 3 %, where the ride is saved and stopped) in ms, or -1. */
+    public long batteryLeftMs() {
+        if (battery < 0 || charging) return -1;
+        SharedPreferences p = prefs();
+        int mode = wigle.enabled ? 1 : 0;
+        double pct = p.getFloat(batKey() + "pct", 0) + rideDrainPct[mode];
+        double ms = p.getLong(batKey() + "ms", 0) + rideDrainMs[mode];
+        if (pct < 2 || ms <= 0) return -1;
+        if (bTime > 0) {
+            // no drop for longer than usual: the drain is slower now
+            double since = SystemClock.elapsedRealtime() - bTime, per = ms / pct;
+            if (since > per) ms += since - per;
+        }
+        return Math.max(0, Math.round((battery - 3) * ms / pct));
     }
 
     /** A message with vibration, a beep, a voice (R.raw.* / File) and switching the display on. */
@@ -502,7 +579,9 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         if (state != RECORDING) return;
         totalAcc += System.currentTimeMillis() - segStart;
         state = PAUSED;
+        resetDrainInterval();
         screenSleep = false;
+        wigle.setActive(false);
         closeSeg();
         saveStats();
     }
@@ -516,6 +595,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         altRef = Double.NaN;     // nor the elevation (cable car, car)
         slN = 0; slope = Double.NaN;
         state = RECORDING;
+        resetDrainInterval();
+        wigle.setActive(true);
     }
 
     /** Ends the ride, returns the saved GPX file or null (if there was no point). */
@@ -525,6 +606,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         state = IDLE;
         screenSleep = false;
         File f = closeGpx();
+        wigle.close();
+        resetDrainInterval();
         wakeLock.release();
         ctx.stopService(new Intent(ctx, TrackService.class));
         ensureGps();
@@ -989,8 +1072,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     // ------------------------------------------------------------ points of interest
 
     private void updateWpt(Location loc) {
-        if (wp == null || wTarget < 0) { wDist = wBrg = Float.NaN; return; }
-        Gpx.Wpt w = wp[wTarget];
+        Gpx.Wpt w = gotoWp != null ? gotoWp : wp != null && wTarget >= 0 ? wp[wTarget] : null;
+        if (w == null) { wDist = wBrg = Float.NaN; return; }
         float[] res = new float[2];
         Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), w.lat, w.lon, res);
         wDist = res[0];
@@ -1001,6 +1084,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
                         (float) loc.getAltitude(), System.currentTimeMillis()).getDeclination();
             } catch (Exception e) { /* ignore */ }
         }
+        if (gotoWp != null) { updateGoto(loc); return; }
         if (!wNear && wDist <= nearM() && wDist > arriveRadius(loc)) {
             wNear = true;
             buzz(new long[]{0, 120});
@@ -1022,6 +1106,54 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         }
     }
 
+    // ------------------------------------------------------------ a point chosen on the map
+
+    /** A point from a long press on the map: navigated to instead of the route points until arrival or cancel. */
+    public Gpx.Wpt gotoWp;
+    private boolean gNear;
+
+    public void setGoto(double lat, double lon) {
+        Gpx.Wpt w = new Gpx.Wpt();
+        w.lat = lat;
+        w.lon = lon;
+        w.name = App.s(R.string.goto_point);
+        gotoWp = w;
+        gNear = false;
+        wDist = wBrg = Float.NaN;
+        if (hasFix()) {
+            if (usableGotoFix(fix) && Geo.fastDist(fix.getLatitude(), fix.getLongitude(), lat, lon) <= nearM()) gNear = true;
+            updateWpt(fix);
+        }
+        ensureCompass();
+    }
+
+    public void clearGoto() {
+        gotoWp = null;
+        wDist = wBrg = Float.NaN;
+        if (hasFix()) updateWpt(fix);
+        ensureCompass();
+    }
+
+    private boolean usableGotoFix(Location loc) {
+        return loc.hasAccuracy() && loc.getAccuracy() <= (walk ? 25 : 50);
+    }
+
+    private void updateGoto(Location loc) {
+        if (!usableGotoFix(loc)) return;
+        float r = Math.max(arriveM(), loc.getAccuracy());
+        if (!gNear && wDist <= nearM() && wDist > r) {
+            gNear = true;
+            buzz(new long[]{0, 120});
+            beep(T_NEAR);
+            voice.say(R.raw.approaching_point);
+        }
+        if (wDist <= r) {
+            voice.sayNow(R.raw.at_point);
+            clearGoto();
+            alert(App.s(R.string.goto_arrived), T_ARRIVE, new long[]{0, 300, 150, 300, 150, 300});
+        }
+    }
+
     /**
      * Arrived: within 30 m (up to 50 with poor GPS), for a point a bit off the route already at the nearest place of the route.
      * Walking: within 12 m (up to 25 with poor GPS), a point behind a fence up to +10 m.
@@ -1038,6 +1170,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     private void buzz(long[] pattern) {
         try { if (vib != null) vib.vibrate(pattern, -1); } catch (Exception e) { /* ignore */ }
     }
+
+    public boolean isRouteTarget(int i) { return gotoWp == null && i >= 0 && i == wTarget; }
 
     public boolean arrived() { return wArrived; }
 
@@ -1231,7 +1365,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
 
     /** Continuously: announce a passed target and switch, when off the route take the nearest. */
     private void autoTarget(Location loc) {
-        if (wp == null || loc.getAccuracy() > 30) return;
+        if (wp == null || gotoWp != null || loc.getAccuracy() > 30) return;
         if (wTarget >= 0 && wManual && !wDone[wTarget]) return;
         if (wTarget < 0 || wDone[wTarget] || wSkip[wTarget]) {
             int c = bestCandidate();
@@ -1273,6 +1407,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
 
     /** Navigate here (manually) - holds until you mark or skip the point. */
     public void navigateTo(int i) {
+        gotoWp = null;
         wSkip[i] = false;
         if (wDone[i]) setDone(i, false);     // otherwise the automatic choice would switch to the next one right away
         setTarget(i);
@@ -1283,7 +1418,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         if (i != wTarget) { wNear = wArrived = wSeenAhead = false; }
         wTarget = i;
         wDist = wBrg = Float.NaN;
-        if (fix != null && i >= 0) {
+        if (hasFix() && i >= 0) {
             // if you are already close, a short "approaching" makes no sense
             float[] r = new float[1];
             Location.distanceBetween(fix.getLatitude(), fix.getLongitude(), wp[i].lat, wp[i].lon, r);

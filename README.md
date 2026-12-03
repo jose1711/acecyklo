@@ -11,7 +11,7 @@ with [Piper](https://github.com/rhasspy/piper) in English or Slovak, because old
 
 ## Installation
 
-[Download AceCyklo 1.17 for Android (APK)](https://github.com/jose1711/acecyklo/releases/download/v1.17/AceCyklo.apk) on your PC.
+[Download AceCyklo 1.18 for Android (APK)](https://github.com/jose1711/acecyklo/releases/download/v1.18/AceCyklo.apk) on your PC.
 
 1. On the phone: Settings → Applications → tick "Unknown sources".
 2. Copy `AceCyklo.apk` to the SD card (USB cable, USB storage mode).
@@ -146,6 +146,12 @@ To share a recording with WiGLE, upload the CSV yourself.
   of saved photos. On the map: a green circle. `tools/to_josm.py` adds them to the work list.
 - Tap Note → short vibration, recording (the button shows ■ 0:05 in red). Tap again → stop, double vibration and
   "Note no. N saved". Max. 2 min.
+- Hands-free: **wave twice** over the top edge of the phone (the proximity sensor, each cover under 0.7 s)
+  = start / stop a voice note. Works only with the display on and in the bicycle mode; a long cover
+  (pocket, bag) does nothing. One beep = recording, a double beep = saved.
+- **Headset button** (a headset with a microphone) = start / stop a voice note, also with the display off,
+  while AceCyklo is on screen or a ride is recorded; otherwise the button stays with the music player.
+  The phone must detect the headset microphone, or the button does nothing.
 - A voice note uses the current GPS fix when recording starts. If there is no fresh fix yet, the app uses one at the end if available.
 - Works without a ride being recorded too. Notes are blue squares on the map.
 - Voice notes are saved in `AceCyklo/notes/YYYY-MM-DD_HH-MM-SS.m4a` using AAC at 32 kbit/s

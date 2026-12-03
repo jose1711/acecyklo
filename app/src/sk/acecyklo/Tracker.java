@@ -248,10 +248,50 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
 
     // ------------------------------------------------------------ GPS on/off
 
-    public void setUiActive(boolean a) { uiActive = a; ensureGps(); ensureCompass(); }
+    public void setUiActive(boolean a) { uiActive = a; ensureGps(); ensureCompass(); updateMediaButton(); }
+
+    /** AceCyklo is in use: on screen or recording (the headset button belongs to it then). */
+    boolean inUse() { return uiActive || state != IDLE; }
+
+    private boolean mbRegistered;
+    /** Wave over the proximity sensor = voice note; only with the display on and in the bicycle mode. */
+    private Wave wave;
+
+    /** The headset button to AceCyklo while in use, otherwise back to the music player. */
+    void updateMediaButton() {
+        boolean want = inUse();
+        if (wave == null) wave = new Wave(ctx, new Wave.Action() {
+            @Override public void onWave() { toggleNoteByButton(); }
+        });
+        wave.setOn(uiActive && !walk);
+        if (want == mbRegistered) return;
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            android.content.ComponentName cn = new android.content.ComponentName(ctx, MediaButton.class);
+            if (want) am.registerMediaButtonEventReceiver(cn); else am.unregisterMediaButtonEventReceiver(cn);
+            mbRegistered = want;
+        } catch (Exception e) { /* ignore */ }
+    }
+
+    /** Headset button: start / stop a voice note; confirmed by a tone and vibration (the display may be off). */
+    void toggleNoteByButton() {
+        if (notes.recording()) {
+            Notes.Note n = notes.stop(hasFix() ? fix : null);
+            buzz(new long[]{0, 80, 100, 80});
+            beep(n != null ? T_SLEEP : T_WARN);
+            if (notes.listener != null) notes.listener.onNoteSaved(n, false);
+        } else {
+            beep(T_NEAR);
+            String err = notes.start(hasFix() ? fix : null);
+            if (err != null) { alert(err, T_WARN, new long[]{0, 300, 150, 300}); return; }
+            buzz(new long[]{0, 80});
+        }
+        if (listener != null) listener.onTrackerUpdate();
+    }
 
     public void setWalk(boolean on) {
         walk = on;
+        updateMediaButton();
         ensureCompass();
         if (rLat != null) findTurns();
     }
@@ -352,6 +392,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         gpsFrom = System.currentTimeMillis();     // countdown to "GPS lost" from the start
         gpsLostWarned = false;
         prefs().edit().putBoolean("rec", true).commit();
+        updateMediaButton();
         resetDrainInterval();
         java.util.Arrays.fill(rideDrainPct, 0);
         java.util.Arrays.fill(rideDrainMs, 0);
@@ -612,6 +653,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         ctx.stopService(new Intent(ctx, TrackService.class));
         ensureGps();
         prefs().edit().putBoolean("rec", false).commit();
+        updateMediaButton();
         setWatchdog(false);
         handler.removeCallbacks(watch);
         return f;

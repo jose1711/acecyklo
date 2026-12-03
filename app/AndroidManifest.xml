@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="sk.acecyklo"
-    android:versionCode="18"
-    android:versionName="1.17"
+    android:versionCode="19"
+    android:versionName="1.18"
     android:installLocation="internalOnly">
 
     <uses-sdk android:minSdkVersion="8" android:targetSdkVersion="10" />
@@ -42,6 +42,11 @@
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
         <service android:name=".TrackService" />
         <receiver android:name=".Watchdog" />
+        <receiver android:name=".MediaButton">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".BootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

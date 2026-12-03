@@ -34,7 +34,7 @@ final class Notes {
 
     final ArrayList<Note> list = new ArrayList<Note>();
     /** Called after an automatic stop (length limit) - the app shows a message; may be null. */
-    interface Listener { void onNoteSaved(Note n); }
+    interface Listener { void onNoteSaved(Note n, boolean limit); }
     Listener listener;
     Tracker tracker;
     private MediaRecorder rec;
@@ -86,7 +86,7 @@ final class Notes {
                         Location fx = tracker != null && tracker.hasFix() ? tracker.fix : null;
                         Note n = stop(fx);
                         if (tracker != null) tracker.vibrate(new long[]{0, 80, 100, 80});
-                        if (listener != null) listener.onNoteSaved(n);
+                        if (listener != null) listener.onNoteSaved(n, true);
                     }
                 });
                 r.prepare();

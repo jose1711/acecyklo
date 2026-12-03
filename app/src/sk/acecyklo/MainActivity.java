@@ -107,9 +107,11 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         buildUi();
         t.notes.load();
         t.notes.listener = new Notes.Listener() {
-            @Override public void onNoteSaved(Notes.Note n) {
-                map.flash(n == null ? App.s(R.string.note_stopped_not_saved)
-                        : App.s(R.string.note_saved_limit, t.notes.list.size(), n.sec), 5000);
+            @Override public void onNoteSaved(Notes.Note n, boolean limit) {
+                if (n == null) map.flash(App.s(limit ? R.string.note_stopped_not_saved : R.string.note_too_short), 5000);
+                else map.flash(limit ? App.s(R.string.note_saved_limit, t.notes.list.size(), n.sec)
+                        : App.s(R.string.note_saved, t.notes.list.size(), n.sec)
+                          + (Double.isNaN(n.lat) ? App.s(R.string.no_position) : ""), 5000);
                 updateButtons();
                 map.invalidate();
             }

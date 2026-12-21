@@ -255,4 +255,17 @@
     <string name="wigle_write_error">Could not save Wi-Fi observations. Check available storage. Recording will retry on the next scan.</string>
     <string name="wigle_buffer_full">Wi-Fi buffer full. New observations may be lost until storage is available.</string>
     <string name="wigle_unsaved">Ride ended with %1$d unsaved Wi-Fi observations.</string>
+    <string name="m_nav">Navigation</string>
+    <string name="nav_route">along the route</string>
+    <string name="nav_points">points only</string>
+    <string name="nav_points_on">Navigation: points only (no route line, no off-route warnings)</string>
+    <string name="nav_route_on">Navigation: along the route</string>
+    <string name="points_loaded">Points only: %1$s%2$s</string>
+    <string name="m_alerts">Alerts</string>
+    <string name="alerts_full">sound</string>
+    <string name="alerts_vehicle">quiet in a vehicle</string>
+    <string name="alerts_text">text only</string>
+    <string name="alerts_now_quiet"> (now quiet)</string>
+    <string name="vehicle_on">In a vehicle – alerts are quiet</string>
+    <string name="vehicle_off">Off the vehicle – alerts with sound</string>
 </resources>

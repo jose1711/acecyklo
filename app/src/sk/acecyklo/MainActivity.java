@@ -39,7 +39,8 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
 
     private static final int M_MODE = 1, M_MAP = 2, M_ROUTE = 3, M_NIGHT = 4, M_SCREEN = 5, M_LAYOUT = 6, M_EXIT = 7,
             M_WPT = 8, M_SLEEP = 9, M_OLDBAT = 10, M_ROT = 11, M_VOICE = 12, M_SENTRY = 13, M_QUEST = 14, M_CENTER = 15,
-            M_WALK = 16, M_AZOOM = 17, M_WIGLE = 18;
+            M_WALK = 16, M_AZOOM = 17, M_WIGLE = 18, M_FREE = 19, M_ALERTS = 20;
+    private static final int[] ALERT_NAMES = {R.string.alerts_full, R.string.alerts_vehicle, R.string.alerts_text};
     private AlertDialog wDialog;
 
     private Tracker t;
@@ -89,6 +90,8 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         t.voice.enabled = sp.getBoolean("voice", true);
         t.questsOn = sp.getBoolean("quests", true);
         t.setWalk(sp.getBoolean("walk", false));
+        t.free = sp.getBoolean("free", false);
+        t.setAlertMode(sp.getInt("alerts", 1));
         // bike computer: the app right after the display turns on, without swiping the lock
         // (a lock without a password unlocks straight away - otherwise the messages would not be visible through it)
         // a 16-bit window like the tiles: drawing without the 565 -> 8888 conversion, half the memory transfers
@@ -124,7 +127,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         if (mapFile == null) autoPickMap();
         else if (mapFile.length() > 0 && new File(mapFile).exists()) openMap(new File(mapFile), false);
         String routeFile = Storage.migratePath(sp.getString("routeFile", null));
-        if (routeFile != null && t.rLat == null && new File(routeFile).exists()) loadRoute(new File(routeFile), false);
+        if (routeFile != null && t.routeName == null && new File(routeFile).exists()) loadRoute(new File(routeFile), false);
 
         applyMode();
         dash.setNight(night);
@@ -853,7 +856,7 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         if (!Storage.ok()) { toast(App.s(R.string.sd_unavailable)); return; }
         final ArrayList<File> files = new ArrayList<File>();
         final ArrayList<String> names = new ArrayList<String>();
-        if (t.rLat != null) { files.add(null); names.add(App.s(R.string.cancel_route, t.routeName)); }
+        if (t.routeName != null) { files.add(null); names.add(App.s(R.string.cancel_route, t.routeName)); }
         for (File f : Storage.list(Storage.dir(Storage.NAVIGATION), ".gpx", false)) { files.add(f); names.add(f.getName()); }
         for (File f : Storage.list(Storage.dir(Storage.TRACKS), ".gpx", true)) {
             if (f.equals(t.gpxFile) && t.state != Tracker.IDLE) continue;
@@ -890,12 +893,13 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
                 h.post(new Runnable() {
                     @Override public void run() {
                         if (res == null || res.n == 0) { toast(App.s(R.string.no_route_points, f.getName())); return; }
-                        t.setRoute(res, f.getName());
+                        if (t.free) { t.setRoute(null, null); t.routeName = f.getName(); }
+                        else t.setRoute(res, f.getName());
                         java.util.ArrayList<Gpx.Wpt> main = new java.util.ArrayList<Gpx.Wpt>(), quests = new java.util.ArrayList<Gpx.Wpt>();
                         for (Gpx.Wpt w : res.wpts) ("task".equalsIgnoreCase(w.type) || "uloha".equalsIgnoreCase(w.type) ? quests : main).add(w);   // uloha = before 1.16
                         t.setWaypoints(main, f.getName());
                         t.setQuests(quests, f);
-                        t.setCues(cues);
+                        t.setCues(t.free ? null : cues);
                         sp.edit().putString("routeFile", f.getPath()).commit();
                         if (show && !t.hasFix()) {
                             map.follow = false;
@@ -906,8 +910,9 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
                         String pts = (t.wp == null ? "" : App.s(R.string.route_points, t.wp.length)
                                         + (t.doneCount() > 0 ? App.s(R.string.route_points_done, t.doneCount()) : ""))
                                 + (t.qp != null ? App.s(R.string.route_tasks, t.questsLeft()) : "")
-                                + (cues != null ? App.s(R.string.route_cues, cues.n) : App.s(R.string.route_no_cues));
-                        toast(App.s(R.string.route_loaded, f.getName(), t.rCum[t.rCum.length - 1] / 1000.0, pts));
+                                + (t.free ? "" : cues != null ? App.s(R.string.route_cues, cues.n) : App.s(R.string.route_no_cues));
+                        if (t.free) toast(App.s(R.string.points_loaded, f.getName(), pts));
+                        else toast(App.s(R.string.route_loaded, f.getName(), t.rCum[t.rCum.length - 1] / 1000.0, pts));
                         map.invalidate();
                     }
                 });
@@ -1081,6 +1086,8 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         m.add(0, M_MODE, 0, App.s(R.string.m_data_only));
         m.add(0, M_MAP, 0, App.s(R.string.m_choose_map));
         m.add(0, M_ROUTE, 0, App.s(R.string.m_route));
+        m.add(0, M_FREE, 0, App.s(R.string.m_nav));
+        m.add(0, M_ALERTS, 0, App.s(R.string.m_alerts));
         m.add(0, M_NIGHT, 0, App.s(R.string.m_night));
         m.add(0, M_LAYOUT, 0, App.s(R.string.m_layout));
         m.add(0, M_SCREEN, 0, App.s(R.string.m_screen));
@@ -1119,6 +1126,9 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
         m.findItem(M_WIGLE).setTitle(state(R.string.m_wigle, onOff(t.wigle.enabled))
                 + (t.wigle.enabled && t.state != Tracker.IDLE ? App.s(R.string.wigle_count, t.wigle.networks) : ""));
         m.findItem(M_MAP).setVisible(!full);
+        m.findItem(M_ALERTS).setTitle(state(R.string.m_alerts, App.s(ALERT_NAMES[t.alertMode]))
+                + (t.alertMode == 1 && t.inVehicle ? App.s(R.string.alerts_now_quiet) : ""));
+        m.findItem(M_FREE).setTitle(state(R.string.m_nav, App.s(t.free ? R.string.nav_points : R.string.nav_route)));
         m.findItem(M_WPT).setVisible(t.wp != null);
         if (t.wp != null) m.findItem(M_WPT).setTitle(App.s(R.string.m_points_count, t.doneCount(), t.wp.length));
         return true;
@@ -1145,6 +1155,20 @@ public class MainActivity extends Activity implements Tracker.Listener, Dashboar
             case M_MAP: chooseMap(); return true;
             case M_WPT: listWpts(); return true;
             case M_ROUTE: chooseRoute(); return true;
+            case M_ALERTS:
+                t.setAlertMode((t.alertMode + 1) % 3);
+                sp.edit().putInt("alerts", t.alertMode).commit();
+                toast(state(R.string.m_alerts, App.s(ALERT_NAMES[t.alertMode])));
+                return true;
+            case M_FREE: {
+                t.free = !t.free;
+                sp.edit().putBoolean("free", t.free).commit();
+                String rf = sp.getString("routeFile", "");
+                if (rf.length() > 0 && new File(rf).exists()) loadRoute(new File(rf), false);
+                else toast(App.s(t.free ? R.string.nav_points_on : R.string.nav_route_on));
+                map.invalidate();
+                return true;
+            }
             case M_NIGHT:
                 night = !night;
                 sp.edit().putBoolean("night", night).commit();

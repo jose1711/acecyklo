@@ -59,6 +59,44 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
      * direction from the compass). Values: [bicycle, walking].
      */
     public boolean walk;
+
+    /** Alerts: 0 = full, 1 = quiet in a vehicle (public transport), 2 = text only (no sound, vibration, voice). */
+    public int alertMode = 1;
+    /** Riding a vehicle: faster than vehicleSpeed() for 20 s; off after 60 s of walking/riding pace. */
+    public boolean inVehicle;
+    private long fastSince, slowSince;
+    /** > 0 = battery and user-triggered feedback: always audible. */
+    private int loud;
+
+    /** Navigation alerts are silent now (only the text and the display). */
+    public boolean quiet() { return alertMode == 2 || alertMode == 1 && inVehicle; }
+
+    public void setAlertMode(int m) { alertMode = m; voice.muted = quiet(); }
+
+    private float vehicleSpeed() { return walk ? 3.3f : 11f; }      // 12 / 40 km/h
+
+    private void updateVehicle(Location loc, long now) {
+        if (loc.getAccuracy() > 40) return;
+        boolean was = inVehicle;
+        if (speed > vehicleSpeed()) {
+            slowSince = 0;
+            if (fastSince == 0) fastSince = now;
+            else if (now - fastSince > 20000) inVehicle = true;
+        } else {
+            fastSince = 0;
+            // walking (or riding) pace, not a vehicle stopped at a stop
+            boolean own = moving && speed < (walk ? 2.2f : 7f);
+            if (!inVehicle || !own) slowSince = 0;
+            else if (slowSince == 0) slowSince = now;
+            else if (now - slowSince > 60000) inVehicle = false;
+        }
+        if (was != inVehicle) {
+            voice.muted = quiet();
+            if (voice.muted) voice.sayNow();
+            if (alertMode == 1 && listener != null)
+                listener.onCue(App.s(inVehicle ? R.string.vehicle_on : R.string.vehicle_off));
+        }
+    }
     private double w(double bike, double foot) { return walk ? foot : bike; }
 
     /** Spoken cues: "now" at this distance; off route above offWarnM() for at least 6 s. */
@@ -153,6 +191,8 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     public double remaining = Double.NaN;
     /** position on the route (m from the start) and distance from the route (m) */
     public double rPos = Double.NaN, rOff = Double.NaN;
+    /** Points only: the route line is ignored (no off-route warnings, cues, turns), the target is the nearest point. */
+    public boolean free;
     /** distances (m from the start) of the turns and the end of the route */
     private double[] evCum;
     public int turnCount;
@@ -275,6 +315,14 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
 
     /** Headset button: start / stop a voice note; confirmed by a tone and vibration (the display may be off). */
     void toggleNoteByButton() {
+        loudOn();
+        try { toggleNote(); } finally { loudOff(); }
+    }
+
+    private void loudOn() { loud++; voice.muted = false; }
+    private void loudOff() { loud--; voice.muted = loud == 0 && quiet(); }
+
+    private void toggleNote() {
         if (notes.recording()) {
             Notes.Note n = notes.stop(hasFix() ? fix : null);
             buzz(new long[]{0, 80, 100, 80});
@@ -407,7 +455,9 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
         setWatchdog(true);
         handler.removeCallbacks(watch);
         handler.postDelayed(watch, 10000);
+        loudOn();
         beep(T_OK);
+        loudOff();
     }
 
     // ------------------------------------------------------------ safeguards: crash, battery, GPS
@@ -437,7 +487,9 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
 
     private void nagNotCharging() {
         lastBatNag = System.currentTimeMillis();
+        loudOn();
         alert(App.s(R.string.not_charging, battery), T_WARN, new long[]{0, 700, 200, 700, 200, 700}, R.raw.not_charging);
+        loudOff();
     }
 
     private void onBattery(Intent i) {
@@ -452,6 +504,11 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
                 && st != BatteryManager.BATTERY_STATUS_DISCHARGING && st != BatteryManager.BATTERY_STATUS_NOT_CHARGING;
         chargeKnown = true;
         learnDrain();
+        loudOn();
+        try { batteryAlerts(was, known); } finally { loudOff(); }
+    }
+
+    private void batteryAlerts(boolean was, boolean known) {
         if (oldBattery && state != IDLE && known && was != charging) {
             if (charging) { beep(T_OK); voice.say(R.raw.charging); wakeMsg = App.s(R.string.charging, battery);
                             if (listener != null) listener.onSleepChange(false, wakeMsg); }
@@ -569,6 +626,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     }
 
     void beep(int kind) {
+        if (loud == 0 && quiet()) return;
         try {
             if (tone == null) tone = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
             switch (kind) {
@@ -698,6 +756,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
             if (state != IDLE) { beep(T_OK); voice.say(R.raw.gps_ok); wakeMsg = App.s(R.string.gps_back); if (listener != null) listener.onSleepChange(false, wakeMsg); }
         }
         moving = speed > movingSpeed();
+        updateVehicle(loc, now);
         if (loc.hasBearing() && speed > bearingSpeed()) bearing = loc.getBearing();
         if (loc.hasAltitude()) {
             double a = loc.getAltitude();
@@ -1210,6 +1269,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
     void vibrate(long[] pattern) { buzz(pattern); }
 
     private void buzz(long[] pattern) {
+        if (loud == 0 && quiet()) return;
         try { if (vib != null) vib.vibrate(pattern, -1); } catch (Exception e) { /* ignore */ }
     }
 
@@ -1336,7 +1396,10 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
                     double[] pr = project(wp[i].lat, wp[i].lon, 0, rLat.length - 2);
                     wOff[i] = pr[0];
                     wPos[i] = pr[1];
-                } else wOff[i] = Double.MAX_VALUE;
+                } else {
+                    wOff[i] = free ? 0 : Double.MAX_VALUE;   // free: every point is a target, in GPX order
+                    wPos[i] = i;
+                }
             }
             Integer[] ord = new Integer[n];
             for (int i = 0; i < n; i++) ord[i] = i;
@@ -1429,7 +1492,7 @@ public class Tracker implements LocationListener, GpsStatus.Listener, SensorEven
             // off the route (a shortcut): switch if another point is much closer
             int c = bestCandidate();
             if (c >= 0 && c != wTarget && Geo.fastDist(loc.getLatitude(), loc.getLongitude(), wp[c].lat, wp[c].lon)
-                    < wDist - 300) setTarget(c);
+                    < wDist - (free ? (walk ? 40 : 150) : 300)) setTarget(c);
         }
     }
 

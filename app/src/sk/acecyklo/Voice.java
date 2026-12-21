@@ -18,12 +18,14 @@ final class Voice implements MediaPlayer.OnCompletionListener, MediaPlayer.OnErr
     private final LinkedList<Object> q = new LinkedList<Object>();
     private MediaPlayer mp;
     boolean enabled = true;
+    /** Quiet alerts (public transport / text only): navigation prompts are dropped. */
+    boolean muted;
 
     Voice(Context c) { ctx = c; }
 
     /** Adds to the queue (skips null items). */
     void say(Object... items) {
-        if (!enabled) return;
+        if (!enabled || muted) return;
         for (Object o : items) {
             if (o == null) continue;
             if (o instanceof File && !((File) o).exists()) continue;

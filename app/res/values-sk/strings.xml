@@ -255,4 +255,17 @@
     <string name="wigle_write_error">Wi-Fi záznamy sa nepodarilo uložiť. Skontroluj voľné miesto na karte. Pri ďalšom skene skúsim zápis znova.</string>
     <string name="wigle_buffer_full">Pamäť pre Wi-Fi záznamy je plná. Kým bude karta nedostupná, nové pozorovania sa môžu stratiť.</string>
     <string name="wigle_unsaved">Po skončení jazdy zostalo %1$d neuložených Wi-Fi pozorovaní.</string>
+    <string name="m_nav">Navigácia</string>
+    <string name="nav_route">po trase</string>
+    <string name="nav_points">len body</string>
+    <string name="nav_points_on">Navigácia: len body (bez čiary trasy a upozornení mimo trasy)</string>
+    <string name="nav_route_on">Navigácia: po trase</string>
+    <string name="points_loaded">Len body: %1$s%2$s</string>
+    <string name="m_alerts">Upozornenia</string>
+    <string name="alerts_full">so zvukom</string>
+    <string name="alerts_vehicle">tiché v MHD</string>
+    <string name="alerts_text">len text</string>
+    <string name="alerts_now_quiet"> (teraz tiché)</string>
+    <string name="vehicle_on">V dopravnom prostriedku – upozornenia tiché</string>
+    <string name="vehicle_off">Mimo dopravného prostriedku – upozornenia so zvukom</string>
 </resources>
